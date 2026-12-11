@@ -3,7 +3,7 @@
 
 # Recent Tab Toggle
 
-**Edge-style instant tab switching for Brave on macOS**
+**Edge-style instant tab switching for Brave and Helium on macOS**
 
 Press <kbd>Control</kbd> + <kbd>`</kbd> to move between the two tabs you used most recently:
 
@@ -11,7 +11,7 @@ Press <kbd>Control</kbd> + <kbd>`</kbd> to move between the two tabs you used mo
 
 </div>
 
-> Recent Tab Toggle is an independent open-source project. It is not affiliated with or endorsed by Brave Software.
+> Recent Tab Toggle is an independent open-source project. It is not affiliated with or endorsed by Brave Software or the Helium project.
 
 ## What does it do?
 
@@ -30,10 +30,11 @@ If you use A, then B, then C, the first toggle opens B and the next toggle retur
 ## Highlights
 
 - Uses the exact <kbd>Control</kbd> + <kbd>`</kbd> shortcut.
-- Works on the first key press after Brave starts—no popup click required.
+- Works in Brave Stable and Helium, including both at once.
+- Works on the first key press after the browser starts—no popup click required.
 - Switches immediately between the **Active Tab** and **Previous Tab**.
-- Keeps separate tab history for every Brave window.
-- Works safely with multiple Brave profiles.
+- Keeps separate tab history for every browser window.
+- Works safely with multiple profiles and with both browsers open.
 - Supports pinned, grouped, collapsed, and discarded tabs.
 - Requires no Accessibility or Input Monitoring permission.
 - Has no site access, telemetry, or network requests.
@@ -42,13 +43,13 @@ If you use A, then B, then C, the first toggle opens B and the next toggle retur
 
 ## Why are there two components?
 
-A browser extension is the right place to decide which Brave tab to activate. However, Chromium does not allow a backtick in extension keyboard shortcuts, even when the shortcut is assigned at `brave://extensions/shortcuts`.
+A browser extension is the right place to decide which tab to activate. However, Chromium does not allow a backtick in extension keyboard shortcuts, even when the shortcut is assigned at `chrome://extensions/shortcuts`.
 
 Recent Tab Toggle solves this by giving each component one small job:
 
 | Component | Job |
 |---|---|
-| **Manifest V3 extension** | Finds and activates the Previous Tab in the focused Brave window. |
+| **Manifest V3 extension** | Finds and activates the Previous Tab in the focused browser window. |
 | **Swift native helper** | Registers the exact macOS shortcut and sends a simple `toggle` signal to the extension. |
 
 The helper is like a doorbell: it knows the button was pressed, but it does not know which websites or tabs are open. The extension remains responsible for all browser behavior.
@@ -66,8 +67,8 @@ flowchart TD
     HostA -->|native message: toggle| ExtA["Extension service worker<br/>Profile A"]
     HostB -->|native message: toggle| ExtB["Extension service worker<br/>Profile B"]
 
-    ExtA --> FocusA{"Does this profile own the<br/>focused normal Brave window?"}
-    ExtB --> FocusB{"Does this profile own the<br/>focused normal Brave window?"}
+    ExtA --> FocusA{"Does this profile own the<br/>focused normal browser window?"}
+    ExtB --> FocusB{"Does this profile own the<br/>focused normal browser window?"}
 
     FocusA -->|No| IgnoreA["Ignore safely"]
     FocusB -->|No| IgnoreB["Ignore safely"]
@@ -79,10 +80,10 @@ flowchart TD
 
 ### What happens after a key press?
 
-1. **macOS receives the shortcut.** One elected helper process registers the physical Control–grave hotkey while Brave Stable is frontmost.
-2. **The event reaches every connected profile.** Brave starts one native-messaging host for each extension profile. A user-scoped notification fans the event out to those hosts.
+1. **macOS receives the shortcut.** One elected helper process registers the physical Control–grave hotkey while Brave Stable or Helium is frontmost. Helpers started by both browsers share that one election.
+2. **The event reaches every connected profile.** Each browser starts one native-messaging host for each extension profile. A user-scoped notification fans the event out to those hosts, in both browsers.
 3. **Each host sends one small message.** The native protocol message is simply `{"type":"toggle"}`.
-4. **Only the focused profile continues.** Every extension instance checks Brave itself. Profiles that do not own the focused normal window ignore the event.
+4. **Only the focused profile continues.** Every extension instance asks its own browser. Profiles that do not own the focused normal window ignore the event, including every profile of the browser that is not in front.
 5. **The extension asks Chromium for the tabs.** It chooses the inactive existing tab with the newest `lastAccessed` value.
 6. **Chromium activates that tab.** Chromium updates activation metadata, so the next press naturally returns to the tab you just left.
 
@@ -90,16 +91,16 @@ Toggle requests are processed one at a time, preventing held keys or rapid press
 
 ### Why the multi-profile design is safe
 
-The native helper can tell that Brave is frontmost, but macOS cannot reliably tell it which Brave profile owns a window. The extension can answer that through the browser API. Therefore, all profiles hear the signal, but **only the profile with the focused window is allowed to act**.
+The native helper can tell which supported browser is frontmost, but macOS cannot reliably tell it which profile owns a window. The extension can answer that through the browser API. Therefore, all profiles hear the signal, but **only the profile with the focused window is allowed to act**.
 
 ### Why this does not need Accessibility permission
 
-The helper registers one declared system hotkey using macOS’s Carbon hotkey API. It does not monitor or intercept keyboard input. The registration exists only while Brave Stable is the frontmost application, so the project does not consume the shortcut in other apps.
+The helper registers one declared system hotkey using macOS’s Carbon hotkey API. It does not monitor or intercept keyboard input. The registration exists only while Brave Stable or Helium is the frontmost application, so the project does not consume the shortcut in other apps.
 
 ## Requirements
 
 - macOS 13 or newer
-- Brave Stable based on Chromium 121 or newer
+- Brave Stable or Helium, based on Chromium 121 or newer (either or both)
 - Apple silicon or Intel Mac
 - Apple Command Line Tools with Swift 6
 
@@ -121,12 +122,16 @@ From the repository root, install the native helper:
 
 Then load the extension:
 
-1. Open `brave://extensions`.
+1. Open `brave://extensions` in Brave or `chrome://extensions` in Helium.
 2. Enable **Developer mode**.
 3. Select **Load unpacked**.
 4. Choose this repository’s `extension/` directory.
 5. If it was already loaded, select **Reload** on the extension card.
 6. Open at least two tabs and press <kbd>Control</kbd> + <kbd>`</kbd>.
+
+To use both browsers, load the extension in each. One helper installation serves both.
+
+After updating, quit and reopen every supported browser that is running. A browser keeps running the helper it started, and helpers from Recent Tab Toggle 0.2.3 or earlier cannot share the shortcut with Helium.
 
 The extension ID is intentionally pinned to:
 
@@ -134,7 +139,7 @@ The extension ID is intentionally pinned to:
 edcgmlcjhdpdanpfhgcnbkeppbaijbmd
 ```
 
-A stable ID allows Brave to authorize only this extension to connect to the helper.
+A stable ID allows each browser to authorize only this extension to connect to the helper.
 
 ## Verify the installation
 
@@ -144,9 +149,9 @@ Run the installation doctor:
 ./scripts/doctor.sh
 ```
 
-It checks the extension identity and permissions, Brave compatibility, helper architecture, both native manifests, and a live native-messaging exchange.
+It checks the extension identity and permissions, the version of each installed supported browser, helper architecture, every native manifest, and a live native-messaging exchange. A browser that is not installed is skipped; at least one must be.
 
-You can also select the extension icon in Brave. The diagnostics popup reports:
+You can also select the extension icon in the browser. The diagnostics popup reports:
 
 - whether the native helper is connected;
 - whether the exact shortcut is active or conflicts with another app; and
@@ -163,11 +168,14 @@ The installer builds the Swift helper locally and atomically installs user-scope
 ~/Library/Application Support/BraveSoftware/Brave-Browser/
 └── NativeMessagingHosts/org.recenttabtoggle.host.json
 
+~/Library/Application Support/net.imput.helium/
+└── NativeMessagingHosts/org.recenttabtoggle.host.json
+
 ~/Library/Application Support/Google/Chrome/
 └── NativeMessagingHosts/org.recenttabtoggle.host.json
 ```
 
-The second manifest is a compatibility registration required by affected Brave versions on macOS. Both manifests authorize only the pinned Recent Tab Toggle extension ID; they do not grant access to other extensions.
+Every manifest is written whether or not that browser is installed, so a browser installed later works without reinstalling. The Chrome-directory manifest is a compatibility registration: affected Brave versions on macOS read native hosts only from there. Each manifest authorizes only the pinned Recent Tab Toggle extension ID; none grants access to other extensions.
 
 ## Behavior and edge cases
 
@@ -175,15 +183,17 @@ The second manifest is a compatibility registration required by affected Brave v
 |---|---|
 | Fewer than two tabs exist | Nothing happens. |
 | The Previous Tab was closed | The next most recently active existing tab is selected. |
-| Multiple Brave windows are open | Each window has independent activation history. |
-| Multiple Brave profiles are open | Only the profile owning the focused window acts. |
-| Brave is not frontmost | The exact shortcut is not registered and is not consumed. |
+| Multiple browser windows are open | Each window has independent activation history. |
+| Multiple profiles are open | Only the profile owning the focused window acts. |
+| Brave and Helium are both open | Only the browser in front acts. |
+| A supported browser does not have the extension loaded | The shortcut is not taken there; its pages receive Control–grave. |
+| Neither supported browser is frontmost | The exact shortcut is not registered and is not consumed. |
 | DevTools or another non-normal window has focus | The request is ignored. |
 | Tabs are pinned, grouped, collapsed, or discarded | They remain eligible normally. |
 | The key is pressed rapidly | Requests are serialized and processed in order. |
 | The helper disconnects | The extension retries with bounded backoff; opening diagnostics triggers an immediate retry. |
 | Another app reserved the shortcut exclusively | Diagnostics reports a conflict; the project does not override it. |
-| Another app registers the shortcut non-exclusively | Diagnostics cannot detect it. Quit or reconfigure that app if Control–grave misbehaves in Brave. |
+| Another app registers the shortcut non-exclusively | Diagnostics cannot detect it. Quit or reconfigure that app if Control–grave misbehaves in the browser. |
 
 On non-US keyboard layouts, the native shortcut follows the **physical ANSI grave-key position**.
 
@@ -191,7 +201,7 @@ On non-US keyboard layouts, the native shortcut follows the **physical ANSI grav
 
 The extension’s tab-selection logic works without the Swift helper:
 
-1. Open `brave://extensions/shortcuts`.
+1. Open `chrome://extensions/shortcuts` (Brave shows it as `brave://extensions/shortcuts`).
 2. Find **Toggle the two most recently active tabs**.
 3. Assign any shortcut Chromium accepts.
 
@@ -201,9 +211,10 @@ The exact Control–grave combination still requires the helper because Chromium
 
 | Problem | What to do |
 |---|---|
-| **Helper not found** | Run `./scripts/install.sh`, reload the extension at `brave://extensions`, then run `./scripts/doctor.sh`. Restart Brave if needed. |
-| **Shortcut conflict** | Quit or reconfigure the app using Control–grave, then focus Brave again. |
-| **Connected but no toggle** | Confirm a normal Brave window is focused and that it contains at least two tabs. Use **Test toggle** in the popup. |
+| **Helper not found** | Run `./scripts/install.sh`, reload the extension on the browser’s extensions page, then run `./scripts/doctor.sh`. Restart the browser if needed. |
+| **Shortcut conflict** | Quit or reconfigure the app using Control–grave, then focus the browser again. |
+| **Shortcut inactive in one browser after an update** | Quit and reopen both browsers: an older helper one of them is still running cannot share the shortcut. |
+| **Connected but no toggle** | Confirm a normal browser window is focused and that it contains at least two tabs. Use **Test toggle** in the popup. |
 | **Wrong key on a non-US layout** | Use the physical key in the ANSI grave-key position. |
 | **Still disconnected after restoring files** | Open the extension popup to force an immediate connection attempt. |
 
@@ -219,7 +230,7 @@ Recent Tab Toggle follows a deliberately narrow security model:
 - Neither component makes network requests or sends telemetry.
 - The helper does not record keystrokes or request Accessibility/Input Monitoring access.
 - The native manifest permits only the pinned extension origin.
-- The extension activates only an existing tab in the focused normal Brave window.
+- The extension activates only an existing tab in the focused normal browser window.
 - Installation is limited to the current macOS user.
 
 The helper receives only shortcut and connection-status events. Native protocol output is kept separate from diagnostic output so logs cannot corrupt browser messages.
@@ -233,11 +244,11 @@ The project includes more than the core toggle:
 - A dependency-free Manifest V3 extension.
 - A dependency-free Swift native-messaging host.
 - Exact, permission-free macOS hotkey registration.
-- Process leadership and event fan-out for multiple profiles.
+- Process leadership and event fan-out across profiles and browsers.
 - Focused-window safety gates.
 - Native connection handshakes, bounded retries, and recovery diagnostics.
 - Atomic installation and reversible uninstallation.
-- Brave and Chrome-compatibility native host registration.
+- Brave, Helium, and Chrome-compatibility native host registration.
 - Deterministic extension archives and SHA-256 checksums.
 - Tests for extension behavior, native protocol, both CPU architectures, multi-profile routing, installation, diagnostics, and packaging.
 - Linting for JavaScript metadata, shell, Python, Swift, and GitHub Actions.
@@ -291,7 +302,7 @@ Behavior changes should be test-first and should use the domain language in [`CO
 
 - [`CONTEXT.md`](CONTEXT.md) — precise meaning of Active Tab, Previous Tab, Browser Window, Browser Profile, and Tab Toggle.
 - [`docs/architecture.md`](docs/architecture.md) — detailed system design, native protocol, security boundaries, and failure behavior.
-- [`docs/adr/`](docs/adr/) — why the exact shortcut uses a native helper, why events fan out across profiles, and why Carbon hotkey registration was chosen.
+- [`docs/adr/`](docs/adr/) — why the exact shortcut uses a native helper, why events fan out across profiles, why Carbon hotkey registration was chosen, and how one helper serves several browsers.
 - [`docs/manual-test-plan.md`](docs/manual-test-plan.md) — GUI and lifecycle checks required before release.
 - [`docs/releasing.md`](docs/releasing.md) — versioning, quality gates, signed tags, publishing, and rollback.
 - [`CHANGELOG.md`](CHANGELOG.md) — notable user-visible changes.
@@ -304,7 +315,7 @@ Remove the helper and native manifests:
 ./scripts/uninstall.sh
 ```
 
-Then open `brave://extensions` and remove the unpacked extension.
+Then remove the unpacked extension from `brave://extensions` in Brave and `chrome://extensions` in Helium.
 
 ## Release model
 

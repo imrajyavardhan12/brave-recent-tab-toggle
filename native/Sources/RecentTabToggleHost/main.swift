@@ -11,6 +11,8 @@ final class HostRuntime: @unchecked Sendable {
   private let election: ProcessLeaderElection
   private let registrar: CarbonHotKeyRegistrar
   private let controller: HotKeyActivationController
+  private let presence: BrowserPresence
+  private let browserBundleID: String?
 
   private var isLeader = false
   private var forwardedState: HotKeyState?
@@ -31,9 +33,28 @@ final class HostRuntime: @unchecked Sendable {
     let namespace =
       environment["RTT_EVENT_NAMESPACE"]
       ?? DistributedEventBus.defaultNamespace
-    let targetBundleID =
-      environment["RTT_TARGET_BUNDLE_ID"]
-      ?? HotKeyActivationController.braveStableBundleID
+    // Tests pin one never-frontmost application so a run cannot claim the real shortcut.
+    let targetBundleIDs =
+      environment["RTT_TARGET_BUNDLE_ID"].map { Set([$0]) }
+      ?? HotKeyActivationController.supportedBrowserBundleIDs
+
+    // Chromium launches native hosts directly from the browser process.
+    let parentBundleID = NSRunningApplication(processIdentifier: getppid())?.bundleIdentifier
+    if let parentBundleID,
+      HotKeyActivationController.supportedBrowserBundleIDs.contains(parentBundleID)
+    {
+      browserBundleID = parentBundleID
+    } else {
+      browserBundleID = nil
+      // Without its browser, this host cannot arm the shortcut there; say why.
+      FileHandle.standardError.write(
+        Data(
+          ("Recent Tab Toggle: launched by \(parentBundleID ?? "an unidentified process"), "
+            + "not a supported browser; Control + ` stays inactive for it\n").utf8)
+      )
+    }
+    let presence = BrowserPresence(directory: coordinationDirectory)
+    self.presence = presence
 
     bus = DistributedEventBus(namespace: namespace)
     election = try ProcessLeaderElection(
@@ -44,7 +65,8 @@ final class HostRuntime: @unchecked Sendable {
     }
     controller = HotKeyActivationController(
       registrar: registrar,
-      targetBundleID: targetBundleID
+      targetBundleIDs: targetBundleIDs,
+      hasConnectedHost: presence.isPresent
     )
   }
 
@@ -90,6 +112,8 @@ final class HostRuntime: @unchecked Sendable {
   }
 
   private func maintainLeadership() {
+    // Repeated every tick so a removed presence file is restored, like the leader lock.
+    if let browserBundleID { presence.announce(browserBundleID) }
     let wasLeader = isLeader
     isLeader = election.tryAcquire()
     if isLeader {

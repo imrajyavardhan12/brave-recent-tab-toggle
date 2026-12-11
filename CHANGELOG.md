@@ -4,6 +4,15 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+### Added
+
+- Support Helium alongside Brave Stable. The helper arms Control–grave while either browser is in front with the extension loaded, the installer registers the native host for Helium, and doctor checks every installed supported browser. A supported browser without the extension keeps Control–grave for its own pages.
+
+### Changed
+
+- The fallback shortcut button opens `chrome://extensions/shortcuts`, which every supported browser accepts.
+- After updating, quit and reopen every supported browser that is running: helpers from earlier releases cannot share the shortcut with Helium.
+
 ## [0.2.3] - 2026-10-26
 
 ### Fixed

@@ -1,15 +1,15 @@
 # Recent Tab Toggle
 
-This project provides a fast way to move between the two most recently active browser tabs.
+This project provides a fast way to move between the two most recently active browser tabs in a supported browser (Brave Stable or Helium).
 
 ## Language
 
 **Browser Profile**:
-An isolated Brave browsing identity with its own extension runtime.
+An isolated browsing identity, in one supported browser, with its own extension runtime.
 _Avoid_: User, account
 
 **Browser Window**:
-A top-level Brave window belonging to one **Browser Profile** and containing its own set of tabs.
+A top-level browser window belonging to one **Browser Profile** and containing its own set of tabs.
 _Avoid_: Workspace, browser session
 
 **Active Tab**:

@@ -43,9 +43,9 @@ elements.testToggle.addEventListener("click", async () => {
 
 elements.shortcuts.addEventListener("click", async () => {
   try {
-    await chrome.tabs.create({ url: "brave://extensions/shortcuts" });
+    await chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
   } catch {
-    elements.result.textContent = "Open brave://extensions/shortcuts manually.";
+    elements.result.textContent = "Open chrome://extensions/shortcuts manually.";
   }
 });
 

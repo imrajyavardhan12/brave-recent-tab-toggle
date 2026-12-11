@@ -22,12 +22,63 @@ EXTENSION_ID = "edcgmlcjhdpdanpfhgcnbkeppbaijbmd"
 HOST_NAME = "org.recenttabtoggle.host"
 HOST_FILENAME = "recent-tab-toggle-host"
 MANIFEST_FILENAME = HOST_NAME + ".json"
+MINIMUM_CHROMIUM_VERSION = 121
+
+
+@dataclass(frozen=True)
+class Browser:
+    """A supported browser: where it reads native hosts and how it reports its version."""
+
+    name: str
+    user_data_variable: str
+    user_data_directory: str
+    binary_variable: str
+    application_binary: str
+    chromium_version: re.Pattern
+
+    def user_data(self, home):
+        return Path(
+            os.environ.get(self.user_data_variable, home / self.user_data_directory)
+        )
+
+    def binary(self, home):
+        override = os.environ.get(self.binary_variable)
+        if override:
+            return Path(override)
+        candidates = (
+            Path("/Applications") / self.application_binary,
+            home / "Applications" / self.application_binary,
+        )
+        return next((path for path in candidates if path.exists()), candidates[0])
+
+
+# Keep in step with HotKeyActivationController.supportedBrowserBundleIDs.
+BROWSERS = (
+    Browser(
+        name="Brave",
+        user_data_variable="RTT_BRAVE_USER_DATA_DIR",
+        user_data_directory="Library/Application Support/BraveSoftware/Brave-Browser",
+        binary_variable="RTT_BRAVE_BINARY",
+        application_binary="Brave Browser.app/Contents/MacOS/Brave Browser",
+        # "Brave Browser 131.1.73.89": the major version is Chromium's.
+        chromium_version=re.compile(r"^Brave Browser (\d+)\.", re.MULTILINE),
+    ),
+    Browser(
+        name="Helium",
+        user_data_variable="RTT_HELIUM_USER_DATA_DIR",
+        user_data_directory="Library/Application Support/net.imput.helium",
+        binary_variable="RTT_HELIUM_BINARY",
+        application_binary="Helium.app/Contents/MacOS/Helium",
+        # "Helium 0.23.1.1 (Chromium 159.0.8154.58)"
+        chromium_version=re.compile(r"^Helium \S+ \(Chromium (\d+)\.", re.MULTILINE),
+    ),
+)
 
 
 @dataclass(frozen=True)
 class NativeHostLayout:
     install_root: Path
-    brave_user_data: Path
+    browser_user_data: tuple
     compatibility_directory: Path
     cache_root: Path
 
@@ -41,11 +92,8 @@ class NativeHostLayout:
                     home / "Library/Application Support/RecentTabToggle",
                 )
             ),
-            brave_user_data=Path(
-                os.environ.get(
-                    "RTT_BRAVE_USER_DATA_DIR",
-                    home / "Library/Application Support/BraveSoftware/Brave-Browser",
-                )
+            browser_user_data=tuple(
+                (browser, browser.user_data(home)) for browser in BROWSERS
             ),
             compatibility_directory=Path(
                 os.environ.get(
@@ -67,16 +115,27 @@ class NativeHostLayout:
         return self.install_root / "bin" / HOST_FILENAME
 
     @property
-    def brave_manifest(self):
-        return self.brave_user_data / "NativeMessagingHosts" / MANIFEST_FILENAME
-
-    @property
     def compatibility_manifest(self):
         return self.compatibility_directory / MANIFEST_FILENAME
 
     @property
+    def described_manifests(self):
+        """Every manifest the installer owns, each with the name doctor reports it by."""
+        browser_manifests = tuple(
+            (
+                f"{browser.name} native manifest",
+                user_data / "NativeMessagingHosts" / MANIFEST_FILENAME,
+            )
+            for browser, user_data in self.browser_user_data
+        )
+        # Affected Brave macOS builds resolve native hosts through Chrome's directory.
+        return browser_manifests + (
+            ("compatibility native manifest", self.compatibility_manifest),
+        )
+
+    @property
     def manifests(self):
-        return (self.brave_manifest, self.compatibility_manifest)
+        return tuple(path for _, path in self.described_manifests)
 
     def install(self, source):
         source = Path(source).resolve()
@@ -107,17 +166,22 @@ class NativeHostLayout:
                 directory.rmdir()
             except OSError:
                 pass
-        try:
-            (self.cache_root / "native-host.lock").unlink()
-        except FileNotFoundError:
-            pass
+        coordination_files = [self.cache_root / "native-host.lock"]
+        # Each connected browser is marked by a presence file (BrowserPresence.swift).
+        if self.cache_root.is_dir():
+            coordination_files += self.cache_root.glob("browser-*.presence")
+        for path in coordination_files:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
         try:
             self.cache_root.rmdir()
         except OSError:
             pass
 
     def host_is_running(self):
-        # Brave launches the manifest's resolved path followed by the extension origin.
+        # Browsers launch the manifest's resolved path followed by the extension origin.
         host = str(self.host.resolve())
         try:
             commands = subprocess.run(
@@ -294,21 +358,14 @@ def doctor(layout, project_root):
             if value.get(key) != expected:
                 raise RuntimeError(f"{path} has an invalid {key}")
 
-    result.check(
-        "Brave native manifest is valid",
-        lambda: manifest_check(
-            layout.brave_manifest, "Brave native manifest is missing"
-        ),
-        "",
-    )
-    result.check(
-        "compatibility native manifest is valid",
-        lambda: manifest_check(
-            layout.compatibility_manifest,
-            "compatibility native manifest is missing",
-        ),
-        "",
-    )
+    for description, path in layout.described_manifests:
+        result.check(
+            f"{description} is valid",
+            lambda path=path, description=description: manifest_check(
+                path, f"{description} is missing"
+            ),
+            "",
+        )
 
     def extension_manifest_check():
         value = json.loads(manifest_path.read_text())
@@ -326,26 +383,35 @@ def doctor(layout, project_root):
         "",
     )
 
-    brave = Path(
-        os.environ.get(
-            "RTT_BRAVE_BINARY",
-            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-        )
-    )
-    if not brave.exists():
-        brave = (
-            Path.home() / "Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
-        )
+    installed = 0
+    for browser in BROWSERS:
+        binary = browser.binary(Path.home())
+        if not binary.is_file():
+            print(f"[skip] {browser.name} is not installed")
+            continue
+        installed += 1
 
-    def brave_check():
-        if not brave.is_file():
-            raise RuntimeError("Brave Stable is not installed in a supported location")
-        output = subprocess.check_output([str(brave), "--version"], text=True)
-        match = re.search(r"Brave Browser (\d+)", output)
-        if not match or int(match.group(1)) < 121:
-            raise RuntimeError("Brave must use Chromium 121 or newer")
+        def browser_check(browser=browser, binary=binary):
+            output = subprocess.check_output(
+                [str(binary), "--version"], text=True, timeout=30
+            )
+            match = browser.chromium_version.search(output)
+            if not match:
+                raise RuntimeError(f"unrecognized version output: {output.strip()!r}")
+            if int(match.group(1)) < MINIMUM_CHROMIUM_VERSION:
+                raise RuntimeError(
+                    f"{browser.name} must use Chromium {MINIMUM_CHROMIUM_VERSION} "
+                    f"or newer (found {match.group(1)})"
+                )
 
-    result.check("Brave Stable is compatible", brave_check, "")
+        result.check(f"{browser.name} is compatible", browser_check, "")
+    if not installed:
+        names = " or ".join(browser.name for browser in BROWSERS)
+        result.check(
+            "a supported browser is installed",
+            lambda: False,
+            f"install {names} in /Applications or ~/Applications",
+        )
     if layout.host.is_file() and os.access(layout.host, os.X_OK):
         result.check(
             "native helper protocol responds",
@@ -384,8 +450,9 @@ def main():
         if running:
             print(
                 "Warning: a browser is still running the removed helper. Quit and "
-                "reopen Brave (or Chrome) to stop it.\nUntil then the shortcut keeps "
-                f"working and the helper recreates its lock file in {layout.cache_root}.\n",
+                "reopen Brave or Helium to stop it.\nUntil then the shortcut keeps "
+                f"working and the helper recreates its coordination files in "
+                f"{layout.cache_root}.\n",
                 file=sys.stderr,
             )
         return 0
