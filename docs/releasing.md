@@ -12,7 +12,7 @@
    make doctor
    ```
 
-4. Complete `docs/manual-test-plan.md` against Brave Stable.
+4. Complete `docs/manual-test-plan.md` against Brave Stable and Helium.
 5. Run `make package` and verify the generated SHA-256 checksum.
 6. Confirm the worktree is clean and CI is green.
 
