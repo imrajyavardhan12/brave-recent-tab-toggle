@@ -13,10 +13,10 @@ body:
     validations:
       required: true
   - type: input
-    id: brave
+    id: browser
     attributes:
-      label: Brave version
-      description: Copy from brave://version
+      label: Browser and version
+      description: Brave (copy from brave://version) or Helium (copy from chrome://version)
     validations:
       required: true
   - type: dropdown

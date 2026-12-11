@@ -34,11 +34,13 @@ cat <<EOF
 Recent Tab Toggle helper installed.
 
 Next steps:
-  1. Open brave://extensions
+  1. Open brave://extensions in Brave, or chrome://extensions in Helium
   2. Enable Developer mode
   3. Choose "Load unpacked"
   4. Select: $PROJECT_ROOT/extension
   5. Reload the extension if it was already loaded
+  6. If updating, quit and reopen Brave and Helium if either is running,
+     so no browser keeps running the previous helper
 
 Extension ID: $EXTENSION_ID
 Native host:  $HOST_DESTINATION

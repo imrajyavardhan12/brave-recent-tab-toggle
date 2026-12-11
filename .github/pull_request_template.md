@@ -5,7 +5,7 @@
 ## Verification
 
 - [ ] `make test` passes
-- [ ] Manually exercised in Brave Stable when applicable
+- [ ] Manually exercised in Brave Stable and Helium when applicable
 - [ ] Added or updated behavioral tests
 - [ ] Updated user-facing documentation and changelog
 - [ ] Reviewed permission, privacy, and multi-profile impact

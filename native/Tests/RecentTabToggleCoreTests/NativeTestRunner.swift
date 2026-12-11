@@ -31,10 +31,18 @@ struct NativeTestRunner {
 
     try messageSinkWritesACompleteFrame()
     print("✓ a message sink writes a complete Chromium frame")
-    try hotkeyIsOnlyActiveForBraveStable()
-    print("✓ the hotkey is only active for Brave Stable")
+    try hotkeyIsOnlyActiveForSupportedBrowsers()
+    print("✓ the hotkey is only active for Brave Stable and Helium")
     try hotkeyFollowsBraveFocus()
     print("✓ the hotkey follows Brave focus")
+    try switchingBetweenSupportedBrowsersKeepsTheHotKey()
+    print("✓ switching between supported browsers keeps one registration")
+    try aBrowserWithoutAConnectedHostKeepsTheShortcut()
+    print("✓ a browser without a connected host keeps Control + ` for itself")
+    try aBrowserIsPresentOnlyWhileAHostAnnouncesIt()
+    print("✓ a browser is present only while a host announces it")
+    try aRemovedPresenceDirectoryIsAnnouncedAgain()
+    print("✓ a removed presence directory is announced again")
     try onlyOneNativeHostBecomesLeader()
     print("✓ only one native host becomes hotkey leader")
     try steppingDownReleasesTheHotKey()
@@ -331,21 +339,91 @@ struct NativeTestRunner {
     try expect(registrar.unregistrations == 1, "hotkey should be unregistered once")
   }
 
-  static func hotkeyIsOnlyActiveForBraveStable() throws {
+  static func hotkeyIsOnlyActiveForSupportedBrowsers() throws {
     let registrar = RecordingHotKeyRegistrar()
     let controller = HotKeyActivationController(registrar: registrar)
 
     _ = controller.update(frontmostBundleID: "com.brave.Browser.beta")
+    _ = controller.update(frontmostBundleID: "com.brave.Browser.nightly")
+    _ = controller.update(frontmostBundleID: "com.google.Chrome")
     _ = controller.update(frontmostBundleID: "com.apple.Terminal")
     _ = controller.update(frontmostBundleID: nil)
     try expect(
       registrar.registrations == 0,
-      "non-stable Brave applications must not register the hotkey"
+      "unsupported applications must not register the hotkey"
     )
 
-    let state = controller.update(frontmostBundleID: "com.brave.Browser")
-    try expect(state == .active, "Brave Stable should activate the hotkey")
-    try expect(registrar.registrations == 1, "Brave should register once")
+    for bundleID in ["com.brave.Browser", "net.imput.helium"] {
+      let state = controller.update(frontmostBundleID: bundleID)
+      try expect(state == .active, "\(bundleID) should activate the hotkey")
+      controller.deactivate()
+    }
+    try expect(registrar.registrations == 2, "each supported browser should register once")
+  }
+
+  static func switchingBetweenSupportedBrowsersKeepsTheHotKey() throws {
+    // Brave and Helium hosts share one leader, which must serve whichever browser is in front.
+    let registrar = RecordingHotKeyRegistrar()
+    let controller = HotKeyActivationController(registrar: registrar)
+
+    _ = controller.update(frontmostBundleID: "com.brave.Browser")
+    let state = controller.update(frontmostBundleID: "net.imput.helium")
+    try expect(state == .active, "Helium should keep the hotkey Brave registered")
+    try expect(registrar.registrations == 1, "switching browsers must not re-register")
+    try expect(registrar.unregistrations == 0, "switching browsers must not unregister")
+
+    _ = controller.update(frontmostBundleID: "com.apple.Terminal")
+    try expect(registrar.unregistrations == 1, "leaving the browsers should unregister")
+  }
+
+  static func aBrowserWithoutAConnectedHostKeepsTheShortcut() throws {
+    // The extension is loaded in Brave only: Helium must keep Control + ` for its own pages.
+    let registrar = RecordingHotKeyRegistrar()
+    let controller = HotKeyActivationController(
+      registrar: registrar,
+      hasConnectedHost: { $0 == "com.brave.Browser" }
+    )
+
+    let helium = controller.update(frontmostBundleID: "net.imput.helium")
+    try expect(helium == .inactive, "Helium without a host must not arm the hotkey")
+    try expect(registrar.registrations == 0, "Helium without a host must not register")
+
+    let brave = controller.update(frontmostBundleID: "com.brave.Browser")
+    _ = controller.update(frontmostBundleID: "net.imput.helium")
+    try expect(brave == .active, "Brave with a host should arm the hotkey")
+    try expect(registrar.unregistrations == 1, "moving to Helium should release the hotkey")
+  }
+
+  static func aBrowserIsPresentOnlyWhileAHostAnnouncesIt() throws {
+    let directory = temporaryLockDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let leader = BrowserPresence(directory: directory)
+    try expect(!leader.isPresent("net.imput.helium"), "no host has announced Helium")
+
+    var host: BrowserPresence? = BrowserPresence(directory: directory)
+    host?.announce("net.imput.helium")
+    try expect(leader.isPresent("net.imput.helium"), "an announcing host marks Helium present")
+    try expect(!leader.isPresent("com.brave.Browser"), "announcing Helium must not mark Brave")
+
+    leader.announce("com.brave.Browser")
+    try expect(leader.isPresent("com.brave.Browser"), "a host sees its own browser as present")
+
+    host = nil
+    try expect(!leader.isPresent("net.imput.helium"), "Helium leaves when its last host exits")
+  }
+
+  static func aRemovedPresenceDirectoryIsAnnouncedAgain() throws {
+    let directory = temporaryLockDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let leader = BrowserPresence(directory: directory)
+    let host = BrowserPresence(directory: directory)
+    host.announce("net.imput.helium")
+
+    try FileManager.default.removeItem(at: directory)
+    try expect(!leader.isPresent("net.imput.helium"), "a removed presence file is not present")
+
+    host.announce("net.imput.helium")
+    try expect(leader.isPresent("net.imput.helium"), "the next announcement restores presence")
   }
 
   static func messageSinkWritesACompleteFrame() throws {
