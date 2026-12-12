@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 
 - Support Helium alongside Brave Stable. The helper arms Control–grave while either browser is in front with the extension loaded, the installer registers the native host for Helium, and doctor checks every installed supported browser. A supported browser without the extension keeps Control–grave for its own pages.
